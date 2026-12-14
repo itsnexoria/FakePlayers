@@ -1,0 +1,59 @@
+join-leave-messages: true
+chat-messages: true
+# fake death + advancement lines (which servers get them is set on the Velocity side: config.json -> events.servers)
+event-messages: true
+# Join / leave lines for fakes. & colours and &#RRGGBB hex work, {PLAYER} = the name.
+# Set to "" to use the vanilla wording ("X joined the game").
+custom-join-message: "&#00FF7A+ &f{PLAYER}"
+custom-quit-message: "&#FF4D6D- &f{PLAYER}"
+
+# Shown when a fake goes AFK / comes back ({PLAYER} = name, "" = off). Match your Essentials wording.
+afk-message: "&7* {PLAYER} is now AFK."
+back-message: "&7* {PLAYER} is no longer AFK."
+
+# How far NPCs wander when /fpnpc walk was never set for them (0 = stand still).
+npc-default-walk-radius: 4
+# Idle NPCs close to each other stop and "talk".
+npc-social: true
+
+# Fake players as Mannequin entities (Paper 1.21.9+), edited with /fpnpc (permission fakeplayers.npc)
+npcs: true
+# Make %bungee_<server>% and %bungee_total% (server selector GUIs) include the fakes
+takeover-bungee-expansion: true
+
+# Supports & color codes. Placeholders: %prefix% %name% %msg%
+# Match your server's chat format, vanilla style is: "<%name%> %msg%"
+chat-format: "%prefix%%name%&7: &f%msg%"
+# If AuthMe is installed on this server: hide fakes from players who haven't logged in yet
+authme-support: true
+# Put fakes in TAB-style scoreboard teams so they sort by group between real players
+tab-sort-teams: true
+# Plain /list (players + console) also counts and lists the fakes on this server
+list-command: true
+
+# ---- fake votes (timing, sites and rewards are set on the Velocity side: config.json -> votes) ----
+# One of these is picked each time. Placeholders: %player% %site% %reward%. Match your voting plugin's broadcast.
+vote-formats:
+  # same text as VotingPlugin Config.yml -> VoteBroadcast.Format.BroadcastMsg (%site% = the site name)
+  - "&8&l» &#8A2BE2%player% &7voted on &f%site% &7and received &a$25,000&7, &d1 Vote Key&7, &63 XP Bottles &7+ &51 Vote Point&7!"
+# Optional console commands run on each fake vote, e.g. to trigger your voting plugin's own broadcast/vote-party counter.
+# %player% %site% %reward%. Leave empty if the format above is enough. NEVER give real rewards to a fake name:
+# on an offline-mode server a real player could register that name and claim them.
+vote-console-commands: []
+
+# PlaceholderAPI identifiers to register (each gives %id_online%, %id_activity_<server>%, %id_activity_total% ...).
+# Do not add slabfakeplayers: that identifier already belongs to your existing SlabFakePlayers expansion.
+placeholder-identifiers:
+  - fakeplayers
+
+# Detailed [debug] console lines. Turn off once everything works.
+debug: true
+
+# ---- Discord (DiscordSRV on this server): fake chat and joins show in its main chat channel ----
+discordsrv-fake-messages: true
+discordsrv-chat-format: "**{PLAYER}** » {MESSAGE}"
+discordsrv-join-format: ":inbox_tray: **{PLAYER}** joined the server"
+discordsrv-quit-format: ":outbox_tray: **{PLAYER}** left the server"
+
+# Tell the proxy when a real player dies or gets an advancement, so a fake may react in chat
+report-deaths-and-advancements: true
