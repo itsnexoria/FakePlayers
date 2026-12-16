@@ -1,0 +1,10 @@
+# Messages of the bridge. {0}, {1} are filled in. Missing keys use the built-in English text.
+menu:
+  nodata: "No data from the proxy yet (it sends the list every few seconds while players are online). Try again in a moment."
+  notonline: "{0} is not online any more."
+  needadmin: "You need fakeplayers.admin."
+  npcunavailable: "NPCs are not available to you here."
+  cancelled: "Cancelled."
+  sent: "Sent: {0} for {1}. The list refreshes in a few seconds."
+  reset: "Reset {0}. The list refreshes in a few seconds."
+  leaving: "{0} is leaving."
