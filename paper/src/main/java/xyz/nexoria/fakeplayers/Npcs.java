@@ -173,7 +173,7 @@ public class Npcs implements CommandExecutor, TabCompleter {
             boolean show = s.getBoolean("always", false) || online.contains(id);
             Entity e = entity(id);
             if (show && e == null) spawn(id, s);
-            else if (!show && e != null) { e.remove(); live.remove(id); }
+            else if (!show && e != null) { stopWork(e, walkers.remove(id)); e.remove(); live.remove(id); }
         }
         for (String id : new ArrayList<>(live.keySet())) {
             if (!known.contains(id)) {
@@ -314,6 +314,7 @@ public class Npcs implements CommandExecutor, TabCompleter {
 
     /** Every tick: walk with acceleration, turn the head smoothly, glance at players and fidget. */
     public void motionTick() {
+        if (live.isEmpty() || Bukkit.getOnlinePlayers().isEmpty()) return; // nobody to see it
         motionCount++;
         long now = System.currentTimeMillis();
         double defaultRadius = plugin.getConfig().getDouble("npc-default-walk-radius", 4);
@@ -321,7 +322,7 @@ public class Npcs implements CommandExecutor, TabCompleter {
             Entity e = entity(id);
             ConfigurationSection s = yml.getConfigurationSection("npcs." + id);
             if (e == null || s == null) continue;
-            if (s.getBoolean("frozen", false)) continue;
+            if (s.getBoolean("frozen", false) || e.getWorld().getPlayers().isEmpty()) continue;
             boolean watch = s.getBoolean("watch", true);
             boolean standing = s.getString("pose", "STANDING").equalsIgnoreCase("STANDING");
             double radius = standing ? s.getDouble("walk", defaultRadius) : 0;

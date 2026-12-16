@@ -60,11 +60,11 @@ import java.util.stream.Collectors;
 class Population extends Module {
     Population(FakePlayers core) { super(core); }
 
-    final List<String[]> names = new CopyOnWriteArrayList<>();
+    volatile List<String[]> names = new CopyOnWriteArrayList<>();
 
     // ---------------------------------------------------------------- population logic
 
-    int target() {
+    double curveAt(double[] own) {
         Config c = core.cfg;
         ZoneId z;
         try { z = ZoneId.of(c.timezone); } catch (Exception ex) { z = ZoneId.systemDefault(); }
@@ -72,10 +72,44 @@ class Population extends Module {
         double h = t.getHour() + t.getMinute() / 60.0;
         int h0 = (int) h;
         double fr = h - h0;
-        double[] cv = c.curve != null && c.curve.length == 24 ? c.curve : new Config().curve;
-        double v = cv[h0] + (cv[(h0 + 1) % 24] - cv[h0]) * fr;
-        int tg = (int) Math.round(c.min + (c.max - c.min) * v) + core.noise - (int) Math.round(core.proxy.getPlayerCount() * c.reducePerRealPlayer);
-        return Math.max(c.min / 2, Math.min(c.max, tg));
+        double[] cv = own != null && own.length == 24 ? own : c.curve != null && c.curve.length == 24 ? c.curve : new Config().curve;
+        return cv[h0] + (cv[(h0 + 1) % 24] - cv[h0]) * fr;
+    }
+
+    int target() {
+        Config c = core.cfg;
+        int tg = (int) Math.round(c.min + (c.max - c.min) * curveAt(c.curve)) + core.noise - (int) Math.round(core.proxy.getPlayerCount() * c.reducePerRealPlayer);
+        tg = Math.max(c.min / 2, Math.min(c.max, tg));
+        if (c.serverProfiles == null || c.serverProfiles.isEmpty()) return tg;
+        int profiled = 0, free = 0, all = 0;
+        for (Map.Entry<String, Integer> s : c.servers.entrySet()) {
+            if (s.getValue() <= 0 || core.isAuth(s.getKey()) || !available(s.getKey())) continue;
+            all += s.getValue();
+            int t = targetFor(s.getKey());
+            if (t >= 0) profiled += t; else free += s.getValue();
+        }
+        return all == 0 ? tg : profiled + (int) Math.round(tg * (free / (double) all));
+    }
+
+    Config.ServerProfile profile(String server) {
+        if (core.cfg.serverProfiles == null) return null;
+        for (Map.Entry<String, Config.ServerProfile> e : core.cfg.serverProfiles.entrySet())
+            if (e.getKey().equalsIgnoreCase(server) && e.getValue() != null) return e.getValue();
+        return null;
+    }
+
+    /** Wanted fakes on one server from its own profile, or -1 when it has none. */
+    int targetFor(String server) {
+        Config.ServerProfile p = profile(server);
+        if (p == null) return -1;
+        Config c = core.cfg;
+        int mn = p.min >= 0 ? p.min : c.min, mx = p.max >= 0 ? p.max : c.max;
+        if (mx < mn) mx = mn;
+        return (int) Math.round(mn + (mx - mn) * curveAt(p.curve));
+    }
+
+    int countOn(String server) {
+        return (int) core.fakes.stream().filter(f -> f.server.equalsIgnoreCase(server)).count();
     }
 
     void tick() {
@@ -96,9 +130,15 @@ class Population extends Module {
         }
         if (size < target && core.rnd(1, 100) <= 60) { addFake(null, false); return; }
         List<Fake> snapshot = new ArrayList<>(core.fakes);
+        if (core.cfg.serverProfiles != null && !core.cfg.serverProfiles.isEmpty() && core.rnd(1, 100) <= 40) {
+            for (Fake f : snapshot) {
+                int t = targetFor(f.server);
+                if (t >= 0 && !f.leaving && countOn(f.server) > t + 1) { leave(f); return; } // server is over its own target
+            }
+        }
         if (size > target && core.rnd(1, 100) <= 50 && !snapshot.isEmpty()) { removeFake(snapshot.get(core.rnd(0, snapshot.size() - 1))); return; }
         for (Fake f : core.fakes) {
-            if (now >= f.nextMove && !f.afk()) {
+            if (now >= f.nextMove && !f.afk() && !f.leaving) {
                 f.nextMove = now + core.range(core.cfg.moveEverySeconds) * 1000L;
                 if (core.rnd(1, 100) <= core.cfg.movePercent) move(f);
                 return;
@@ -186,6 +226,14 @@ class Population extends Module {
 
     private void greetOrBringFriend(Fake f, boolean mayBringFriend) {
         Config.Chat c = core.cfg.chat;
+        String bud = core.history.friendNamed(f.name);
+        if (bud != null && c.enabled && core.chat.watched(f.server) && core.rnd(1, 100) <= c.friendGreetPercent) {
+            for (Fake o : core.fakes)
+                if (o != f && !o.afk() && o.name.equalsIgnoreCase(bud) && o.server.equalsIgnoreCase(f.server)) {
+                    core.chat.sayAs(f, List.of("yo %player%", "%player% !!", "hey %player%", "oh %player% ur here"), o.name, new int[]{6, 16});
+                    break;
+                }
+        }
         if (c.enabled && core.rnd(1, 100) <= c.helloPercent && core.chat.watched(f.server)) {
             List<String> lines = core.chat.rulesFor(f.server).getOrDefault("@hello", List.of("hi", "hey", "yo", "hello", "heyy"));
             core.chat.sayAs(f, lines, "", new int[]{4, 12});
@@ -223,12 +271,15 @@ class Population extends Module {
         }).delay(core.rnd(1, 3), TimeUnit.SECONDS).schedule();
     }
 
-    String pickServer() {
+    String pickServer() { return pickServer(false); }
+
+    String pickServer(boolean ignoreCaps) {
         List<String> ok = new ArrayList<>();
         List<Integer> w = new ArrayList<>();
         int total = 0;
         for (Map.Entry<String, Integer> s : core.cfg.servers.entrySet()) {
-            if (core.proxy.getServer(s.getKey()).isPresent() && s.getValue() > 0 && !core.isAuth(s.getKey()) && available(s.getKey())) { ok.add(s.getKey()); w.add(s.getValue()); total += s.getValue(); }
+            if (core.proxy.getServer(s.getKey()).isPresent() && s.getValue() > 0 && !core.isAuth(s.getKey()) && available(s.getKey())
+                    && (ignoreCaps || targetFor(s.getKey()) < 0 || countOn(s.getKey()) < targetFor(s.getKey()))) { ok.add(s.getKey()); w.add(s.getValue()); total += s.getValue(); }
         }
         if (ok.isEmpty()) return null;
         int r = core.rnd(1, total), acc = 0;
@@ -238,16 +289,16 @@ class Population extends Module {
 
     /** Fakes leave and rejoin as if the server restarted. */
     void restartWave(String sn) {
-        boolean added = maintenance.add(sn.toLowerCase()); // keep new fakes off it meanwhile
+        boolean added = restarting.add(sn.toLowerCase()); // keep new fakes off it meanwhile
         serverWentDown(sn);
         core.proxy.getScheduler().buildTask(core, () -> {
-            if (added) maintenance.remove(sn.toLowerCase());
+            if (added) restarting.remove(sn.toLowerCase());
             serverBackUp(sn);
         }).delay(core.cfg.restarts.simulateSeconds, TimeUnit.SECONDS).schedule();
     }
 
     boolean available(String server) {
-        return !maintenance.contains(server.toLowerCase()) && serverDown.stream().noneMatch(server::equalsIgnoreCase);
+        return !maintenance.contains(server.toLowerCase()) && !restarting.contains(server.toLowerCase()) && serverDown.stream().noneMatch(server::equalsIgnoreCase);
     }
 
     Config.Rank pickRank() {
@@ -293,7 +344,8 @@ class Population extends Module {
             Optional<RegisteredServer> rs = core.proxy.getServer(o);
             if (rs.isPresent() && !core.isAuth(o) && available(o)) return rs.get().getServerInfo().getName();
         }
-        return pickServer();
+        String any = pickServer();
+        return any != null ? any : pickServer(true);
     }
 
     // ---------------------------------------------------------------- regulars (fixed daily windows)
@@ -347,7 +399,29 @@ class Population extends Module {
     final Set<String> serverDown = ConcurrentHashMap.newKeySet();
     final Map<String, String> rejoin = new ConcurrentHashMap<>();   // fake name -> server it was on
     final Map<String, String> pinned = new ConcurrentHashMap<>();   // fake name (lower) -> server it rejoins on
-    final Set<String> maintenance = ConcurrentHashMap.newKeySet();
+    final Set<String> maintenance = ConcurrentHashMap.newKeySet();   // set by /fp maintenance, kept in maintenance.json
+    final Set<String> restarting = ConcurrentHashMap.newKeySet();    // simulated restarts, never saved
+
+    synchronized void saveMaintenance() {
+        try {
+            Path tmp = dir.resolve("maintenance.json.tmp");
+            Files.writeString(tmp, gson.toJson(new ArrayList<>(maintenance)));
+            Files.move(tmp, dir.resolve("maintenance.json"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception e) {
+            logger.warn("could not save maintenance.json: {}", e.toString());
+        }
+    }
+
+    void loadMaintenance() {
+        try {
+            Path f = dir.resolve("maintenance.json");
+            if (!Files.exists(f)) return;
+            List<String> l = gson.fromJson(Files.readString(f), new TypeToken<List<String>>() { }.getType());
+            if (l != null) for (String s : l) maintenance.add(s.toLowerCase());
+        } catch (Exception e) {
+            logger.warn("could not read maintenance.json: {}", e.toString());
+        }
+    }
 
     void checkServers() {
         if (!core.cfg.restarts.autoDetect || core.paused) return;
@@ -382,6 +456,6 @@ class Population extends Module {
             rejoin.remove(fake);
             if (core.fakes.stream().anyMatch(f -> f.name.equalsIgnoreCase(fake))) continue; // never left
             pinned.put(fake.toLowerCase(), name);
-            core.proxy.getScheduler().buildTask(core, () -> addFake(fake, false)).delay(core.range(core.cfg.restarts.rejoinWaveSeconds), TimeUnit.SECONDS).schedule();
+            core.proxy.getScheduler().buildTask(core, () -> { if (!addFake(fake, false)) pinned.remove(fake.toLowerCase()); }).delay(core.range(core.cfg.restarts.rejoinWaveSeconds), TimeUnit.SECONDS).schedule();
         }
     }}

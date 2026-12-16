@@ -33,6 +33,12 @@ public class Config {
     public History history = new History();
     public Restarts restarts = new Restarts();
     public Ai ai = new Ai();
+    public Perms perms = new Perms();
+    public LuckPerms luckperms = new LuckPerms();
+    /** Per-server population: min/max/curve override the global ones for that server (omit a field to inherit). */
+    public Map<String, ServerProfile> serverProfiles = new LinkedHashMap<>();
+    /** Language file: lang/<code>.properties in the plugin folder. */
+    public String lang = "en";
     public boolean menu = true; // lets the Paper /fpmenu GUI edit fakes
     // Detailed console logging ([debug] lines). Turn off once everything works.
     public boolean debug = true;
@@ -52,6 +58,7 @@ public class Config {
         public String sortKey = "900";
         public String suffix = "";      // tab-name suffix, e.g. what %luckperms_suffix% gives for that group
         public int weight = 1;
+        public String lpGroup = "";     // LuckPerms group to copy prefix, suffix and weight from (needs luckperms.enabled)
         public String permission = "";  // marks real players with this rank; "" = group.<name> (LuckPerms on the proxy)
         public Rank() { }
         public Rank(String name, String prefix, String sortKey, int weight) {
@@ -199,6 +206,9 @@ public class Config {
         public boolean welcomeNew = true;          // fakes welcome first-time players (needs the bridge)
         public int welcomeMaxFakes = 2;
         public int helloPercent = 25;              // a joining fake says hi (@hello lines)
+        public boolean reactToBuilds = true;       // react to real players' build milestones (needs the bridge)
+        public boolean reactToMilestones = true;   // react to playtime milestones
+        public int friendGreetPercent = 40;        // a joining fake greets its friend when they are online
         public int byePercent = 25;                // a leaving fake says bye first (@bye lines)
     }
 
@@ -260,6 +270,8 @@ public class Config {
         public int unpromptedPercent = 15;      // chance to answer a line that matched no keyword
         public int ambientPercent = 35;         // ambient lines written by AI
         public int rephrasePercent = 60;        // greetings, welcomes and reactions reworded by AI
+        public boolean shareChatContext = true; // false: recent chat is not sent along with replies (only the message being answered)
+        public String optOutCommand = "aioptout"; // players run this to keep their chat away from AI providers ("" = no command)
         public boolean director = true;         // AI picks what idle NPCs do
         public int directorEverySeconds = 90;
         /** Tried in order; only entries with a key are used. The single apiKey above, if set, goes first. */
@@ -298,6 +310,20 @@ public class Config {
             if (ranks.stream().noneMatch(r -> r.name.equalsIgnoreCase(p[0]))) ranks.add(new Rank(p[0], p[1], p[2], 0));
     }
 
+    public static class ServerProfile {
+        public int min = -1, max = -1;   // -1 = use the global value
+        public double[] curve = null;    // 24 numbers, null = global curve
+    }
+    /** Menu actions are checked on the proxy when enforceMenu is on: fakeplayers.menu.<action> (rank, skin, say, add, remove, ctl.<key> ...); fakeplayers.admin allows all. */
+    public static class Perms {
+        public boolean enforceMenu = false;
+    }
+    /** Copies prefix, suffix and (optionally) weight of LuckPerms groups onto fake ranks that set lpGroup. */
+    public static class LuckPerms {
+        public boolean enabled = false;
+        public int syncSeconds = 300;
+        public boolean sortFromWeight = false;  // sortKey = 999 - group weight
+    }
     /** Fakes leave in a wave when a backend stops answering and rejoin in a wave when it is back. */
     public static class Restarts {
         public boolean autoDetect = true;

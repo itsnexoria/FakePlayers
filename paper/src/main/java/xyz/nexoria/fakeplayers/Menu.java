@@ -77,7 +77,7 @@ public class Menu implements Listener, CommandExecutor {
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command cmd, @NotNull String label, @NotNull String[] a) {
         if (!(sender instanceof Player p)) { sender.sendMessage("Run this in game."); return true; }
-        if (servers.isEmpty()) { p.sendMessage(Component.text("No data from the proxy yet (it sends the list every few seconds while players are online). Try again in a moment.", NamedTextColor.RED)); return true; }
+        if (servers.isEmpty()) { p.sendMessage(Component.text(plugin.lang().get("menu.nodata"), NamedTextColor.RED)); return true; }
         openMain(p);
         return true;
     }
@@ -114,7 +114,7 @@ public class Menu implements Listener, CommandExecutor {
 
     void openEdit(Player p, String name) {
         String[] f = data.stream().filter(x -> x[0].equalsIgnoreCase(name)).findFirst().orElse(null);
-        if (f == null) { p.sendMessage(Component.text(name + " is not online any more.", NamedTextColor.RED)); openList(p, 0); return; }
+        if (f == null) { p.sendMessage(Component.text(plugin.lang().get("menu.notonline", name), NamedTextColor.RED)); openList(p, 0); return; }
         Holder h = new Holder("edit", 0, f[0]);
         h.inv = Bukkit.createInventory(h, 27, Component.text("Edit " + f[0]));
         h.inv.setItem(10, item(Material.GOLDEN_HELMET, "Rank: " + f[2], "Click: next rank"));
@@ -145,6 +145,10 @@ public class Menu implements Listener, CommandExecutor {
         for (String[] f : d) if (f[0].equalsIgnoreCase(name)) f[column] = value;
     }
 
+    @EventHandler
+    public void onDrag(org.bukkit.event.inventory.InventoryDragEvent e) {
+        if (e.getInventory().getHolder() instanceof Holder) e.setCancelled(true);
+    }
     @EventHandler
     public void onClick(InventoryClickEvent e) {
         if (!(e.getInventory().getHolder() instanceof Holder h)) return;
@@ -178,10 +182,10 @@ public class Menu implements Listener, CommandExecutor {
             case 15 -> prompt(p, name, "suffix", "Type the tab suffix (& colour codes work)");
             case 16 -> prompt(p, name, "say", "Type what " + name + " should say");
             case 19 -> { p.closeInventory(); p.performCommand("fpnpc create " + name); }
-            case 20 -> { plugin.sendEdit(p, name, "reset", ""); p.sendMessage(Component.text("Reset " + name + ". The list refreshes in a few seconds.", NamedTextColor.GREEN)); p.closeInventory(); }
+            case 20 -> { plugin.sendEdit(p, name, "reset", ""); p.sendMessage(Component.text(plugin.lang().get("menu.reset", name), NamedTextColor.GREEN)); p.closeInventory(); }
             case 21 -> { plugin.sendEdit(p, name, "away", ""); p.closeInventory(); }
             case 22 -> openList(p, 0);
-            case 25 -> { plugin.sendEdit(p, name, "remove", ""); p.sendMessage(Component.text(name + " is leaving.", NamedTextColor.GREEN)); p.closeInventory(); }
+            case 25 -> { plugin.sendEdit(p, name, "remove", ""); p.sendMessage(Component.text(plugin.lang().get("menu.leaving", name), NamedTextColor.GREEN)); p.closeInventory(); }
             default -> { }
         }
     }
@@ -214,7 +218,7 @@ public class Menu implements Listener, CommandExecutor {
             16, new String[]{"events", "Events"}, 21, new String[]{"director", "AI NPC director"}, 19, new String[]{"welcome", "Welcome new players"}, 20, new String[]{"ping", "Count in server ping"});
 
     private void openNet(Player p) {
-        if (!p.hasPermission("fakeplayers.admin")) { p.sendMessage(Component.text("You need fakeplayers.admin.", NamedTextColor.RED)); return; }
+        if (!p.hasPermission("fakeplayers.admin")) { p.sendMessage(Component.text(plugin.lang().get("menu.needadmin"), NamedTextColor.RED)); return; }
         Holder h = screen("net", 0, null, 54, "Network controls");
         TOGGLES.forEach((slot, t) -> {
             boolean on = "1".equals(state.get(t[0]));
@@ -248,7 +252,7 @@ public class Menu implements Listener, CommandExecutor {
         } else if (slot == 25) key = "status";
         else if (slot == 29) key = "reload";
         else if (slot == 30 && e.isShiftClick()) key = "clear";
-        else if (slot >= 36 && slot - 36 < servers.size()) {
+        else if (slot >= 36 && slot < 45 && slot - 36 < servers.size()) {
             key = e.isShiftClick() ? "restart" : "maintenance";
             value = servers.get(slot - 36);
         }
@@ -262,7 +266,7 @@ public class Menu implements Listener, CommandExecutor {
 
     private void openNpcs(Player p, int page) {
         Npcs npcs = plugin.npcs();
-        if (npcs == null || !p.hasPermission("fakeplayers.npc")) { p.sendMessage(Component.text("NPCs are not available to you here.", NamedTextColor.RED)); return; }
+        if (npcs == null || !p.hasPermission("fakeplayers.npc")) { p.sendMessage(Component.text(plugin.lang().get("menu.npcunavailable"), NamedTextColor.RED)); return; }
         List<String> ids = npcs.sortedIds();
         Holder h = screen("npcs", page, null, 54, "NPCs (" + ids.size() + ")");
         for (int i = 0; i < 45 && page * 45 + i < ids.size(); i++) {
@@ -359,7 +363,7 @@ public class Menu implements Listener, CommandExecutor {
         String text = PLAIN.serialize(e.message()).trim();
         Player p = e.getPlayer();
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (text.equalsIgnoreCase("cancel") || text.isEmpty()) { p.sendMessage(Component.text("Cancelled.", NamedTextColor.GRAY)); return; }
+            if (text.equalsIgnoreCase("cancel") || text.isEmpty()) { p.sendMessage(Component.text(plugin.lang().get("menu.cancelled"), NamedTextColor.GRAY)); return; }
             if (pr[1].startsWith("npc")) { // NPC prompts run the matching command
                 if (pr[1].equals("npccreate")) p.performCommand("fpnpc create " + text);
                 else p.performCommand("fpnpc " + pr[1].substring(4) + " " + pr[0] + " " + text);
@@ -367,7 +371,7 @@ public class Menu implements Listener, CommandExecutor {
             }
             String fake = pr[0].isEmpty() ? text : pr[0];
             plugin.sendEdit(p, fake, pr[1], pr[0].isEmpty() ? "" : text);
-            p.sendMessage(Component.text("Sent: " + pr[1] + " for " + fake + ". The list refreshes in a few seconds.", NamedTextColor.GREEN));
+            p.sendMessage(Component.text(plugin.lang().get("menu.sent", pr[1], fake), NamedTextColor.GREEN));
         });
     }
 }

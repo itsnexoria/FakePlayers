@@ -18,6 +18,7 @@ class JoinHistory extends Module {
         int joins;
         long lastVote;
         String rank, flag, personality, friend;
+        Map<String, Integer> bonds; // fake name (lower) -> how often they chatted together
     }
 
     private final Map<String, Entry> seen = new ConcurrentHashMap<>();
@@ -120,6 +121,27 @@ class JoinHistory extends Module {
         return e.friend;
     }
 
+    String friendNamed(String name) {
+        Entry e = seen.get(name.toLowerCase());
+        return e == null ? null : e.friend;
+    }
+    /** Two fakes talked to each other; after a few times they become friends for good. */
+    void bond(String a, String b) {
+        Entry ea = seen.get(a.toLowerCase()), eb = seen.get(b.toLowerCase());
+        if (ea == null || eb == null) return;
+        bump(ea, b);
+        bump(eb, a);
+    }
+    private synchronized void bump(Entry e, String other) {
+        if (!(e.bonds instanceof ConcurrentHashMap)) {
+            Map<String, Integer> old = e.bonds;
+            e.bonds = new ConcurrentHashMap<>();
+            if (old != null) e.bonds.putAll(old);
+        }
+        int n = e.bonds.merge(other.toLowerCase(), 1, Integer::sum);
+        if (e.friend == null && n >= 5) e.friend = other;
+        dirty = true;
+    }
     /** Forgets rank, flag and personality (one name, or everyone when null), so they are rolled again. */
     void reroll(String name) {
         for (var e : seen.entrySet())

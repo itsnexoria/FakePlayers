@@ -1,5 +1,5 @@
 name: FakePlayersBridge
-version: 3.0.0
+version: 3.0.1
 main: xyz.nexoria.fakeplayers.Bridge
 api-version: '1.21'
 author: Willem
@@ -7,7 +7,7 @@ softdepend: [PlaceholderAPI, AuthMe, DiscordSRV]
 commands:
   fpnpc:
     description: Edit FakePlayers NPCs
-    usage: /fpnpc <create|remove|list|move|look|pose|skin|name|equip|always|watch|walk|tp|reload>
+    usage: /fpnpc <create|remove|list|move|look|pose|skin|name|equip|always|watch|walk|activity|route|info|freeze|tp|reload>
     permission: fakeplayers.npc
   fpmenu:
     description: Edit fake players in a menu

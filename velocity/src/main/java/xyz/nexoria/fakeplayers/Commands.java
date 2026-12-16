@@ -69,7 +69,7 @@ class Commands extends Module {
             String[] a = inv.arguments();
             if (a.length == 0) {
                 total(src);
-                src.sendMessage(Component.text("To view all players on servers, use /glist all.", NamedTextColor.YELLOW));
+                src.sendMessage(Component.text(core.lang.get("glist.hint"), NamedTextColor.YELLOW));
             } else if (a[0].equalsIgnoreCase("all")) {
                 List<RegisteredServer> all = new ArrayList<>(core.proxy.getAllServers());
                 all.sort(Comparator.comparing(s -> s.getServerInfo().getName().toLowerCase()));
@@ -77,14 +77,14 @@ class Commands extends Module {
                 total(src);
             } else {
                 Optional<RegisteredServer> rs = core.proxy.getServer(a[0]);
-                if (rs.isEmpty()) src.sendMessage(Component.text("Server " + a[0] + " doesn't exist.", NamedTextColor.RED));
+                if (rs.isEmpty()) src.sendMessage(Component.text(core.lang.get("server.nosuch", a[0]), NamedTextColor.RED));
                 else line(src, rs.get().getServerInfo().getName());
             }
         }
 
         private void total(CommandSource src) {
             int n = core.proxy.getPlayerCount() + core.fakes.size();
-            src.sendMessage(Component.text(n == 1 ? "There is 1 player connected to the proxy." : "There are " + n + " players connected to the proxy.", NamedTextColor.YELLOW));
+            src.sendMessage(Component.text(core.lang.get(n == 1 ? "glist.total.one" : "glist.total.many", n), NamedTextColor.YELLOW));
         }
 
         private void line(CommandSource src, String server) {
@@ -113,16 +113,16 @@ class Commands extends Module {
         @Override
         public void execute(Invocation inv) {
             if (!(inv.source() instanceof Player p)) {
-                inv.source().sendMessage(Component.text("Only players can run this command.", NamedTextColor.RED));
+                inv.source().sendMessage(Component.text(core.lang.get("server.onlyplayers"), NamedTextColor.RED));
                 return;
             }
             String[] a = inv.arguments();
             if (a.length == 0) { list(p); return; }
             Optional<RegisteredServer> rs = core.proxy.getServer(a[0]);
-            if (rs.isEmpty()) { p.sendMessage(Component.text("Server " + a[0] + " doesn't exist.", NamedTextColor.RED)); return; }
+            if (rs.isEmpty()) { p.sendMessage(Component.text(core.lang.get("server.nosuch", a[0]), NamedTextColor.RED)); return; }
             String cur = core.serverOf(p);
             if (cur != null && cur.equalsIgnoreCase(rs.get().getServerInfo().getName())) {
-                p.sendMessage(Component.text("You are already connected to this server!", NamedTextColor.RED));
+                p.sendMessage(Component.text(core.lang.get("server.already"), NamedTextColor.RED));
                 return;
             }
             p.createConnectionRequest(rs.get()).fireAndForget();
@@ -130,18 +130,18 @@ class Commands extends Module {
 
         private void list(Player p) {
             String cur = core.serverOf(p);
-            p.sendMessage(Component.text("You are currently connected to " + (cur == null ? "unknown" : cur) + ".", NamedTextColor.YELLOW));
+            p.sendMessage(Component.text(core.lang.get("server.current", cur == null ? core.lang.get("server.unknown") : cur), NamedTextColor.YELLOW));
             List<RegisteredServer> all = new ArrayList<>(core.proxy.getAllServers());
             all.sort(Comparator.comparing(s -> s.getServerInfo().getName().toLowerCase()));
-            Component line = Component.text("Available servers: ", NamedTextColor.YELLOW);
+            Component line = Component.text(core.lang.get("server.available"), NamedTextColor.YELLOW);
             boolean first = true;
             for (RegisteredServer s : all) {
                 String n = s.getServerInfo().getName();
                 int count = (int) core.proxy.getAllPlayers().stream().filter(x -> n.equalsIgnoreCase(core.serverOf(x))).count()
                         + (int) core.fakes.stream().filter(f -> f.server.equalsIgnoreCase(n)).count();
                 boolean here = n.equalsIgnoreCase(cur);
-                Component hover = Component.text(here ? "Currently connected to this server\n" : "Click to connect to this server\n")
-                        .append(Component.text(count + (count == 1 ? " player online" : " players online"), NamedTextColor.GRAY));
+                Component hover = Component.text(core.lang.get(here ? "server.hover.here" : "server.hover.click") + "\n")
+                        .append(Component.text(core.lang.get(count == 1 ? "server.players.one" : "server.players.many", count), NamedTextColor.GRAY));
                 Component btn = Component.text("[" + n + "]", here ? NamedTextColor.GREEN : NamedTextColor.GRAY)
                         .hoverEvent(HoverEvent.showText(hover))
                         .clickEvent(ClickEvent.runCommand("/server " + n));
@@ -162,15 +162,32 @@ class Commands extends Module {
         public boolean hasPermission(Invocation inv) { return inv.source().getPermissionValue("velocity.command.server") != Tristate.FALSE; }
     }
 
+    /** /aioptout: keeps the player's chat away from AI providers (scripted replies only). */
+    class OptOutCmd implements SimpleCommand {
+        @Override
+        public void execute(Invocation inv) {
+            if (!(inv.source() instanceof Player p)) return;
+            boolean out = core.ai.toggleOptOut(p.getUsername());
+            p.sendMessage(Component.text(core.lang.get(out ? "privacy.optout" : "privacy.optin"), NamedTextColor.YELLOW));
+        }
+        @Override
+        public boolean hasPermission(Invocation inv) { return true; }
+    }
     class Cmd implements SimpleCommand {
-        private final List<String> subs = List.of("list", "count", "status", "add", "remove", "say", "edit", "info", "discord", "restart", "maintenance", "pause", "resume", "reload", "tabhook", "clear", "afk", "ai", "reroll");
+        private final List<String> subs = List.of("list", "count", "status", "add", "remove", "say", "edit", "info", "discord", "restart", "maintenance", "pause", "resume", "reload", "tabhook", "clear", "afk", "ai", "reroll", "validate");
 
         @Override
         public void execute(Invocation inv) {
             var src = inv.source();
             String[] a = inv.arguments();
             String sub = a.length == 0 ? "list" : a[0].toLowerCase();
+            if (!can(src, sub)) { src.sendMessage(Component.text(core.lang.get("fp.nopermission"), NamedTextColor.RED)); return; }
             switch (sub) {
+                case "validate" -> {
+                    List<String> rep = core.storage.audit();
+                    src.sendMessage(Component.text(rep.isEmpty() ? core.lang.get("fp.validate.ok") : core.lang.get("fp.validate.issues", rep.size()), rep.isEmpty() ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
+                    for (String line : rep) src.sendMessage(Component.text("- " + line, NamedTextColor.YELLOW));
+                }
                 case "list" -> src.sendMessage(Component.text("Fake players (" + core.fakes.size() + "): " +
                         core.fakes.stream().map(f -> f.name + "@" + f.server).collect(Collectors.joining(", "))));
                 case "count" -> src.sendMessage(Component.text("Fake: " + core.fakes.size() + " | target now: " + core.population.target() + " | real: " + core.proxy.getPlayerCount() + (core.paused ? " | PAUSED" : "")));
@@ -203,25 +220,24 @@ class Commands extends Module {
                         src.sendMessage(Component.text(core.tabPlaceholders.tabHooked ? "TAB placeholders registered: " + core.tabPlaceholders.tabRegistered.size() + (core.cfg.tab.overrideOnline ? " | %online% taken over: " + core.tabPlaceholders.onlineOk + "/" + core.tabPlaceholders.onlineTried : "") : "TAB hook not ready (see console, debug on)."));
                     }
                 }
-                case "pause" -> { core.paused = true; src.sendMessage(Component.text("Paused (no joins/leaves/chat).")); }
-                case "resume" -> { core.paused = false; src.sendMessage(Component.text("Resumed.")); }
+                case "pause" -> { core.paused = true; src.sendMessage(Component.text(core.lang.get("fp.paused"))); }
+                case "resume" -> { core.paused = false; src.sendMessage(Component.text(core.lang.get("fp.resumed"))); }
                 case "add" -> {
                     if (a.length < 2) { src.sendMessage(Component.text("/fakeplayers add <name>")); return; }
-                    src.sendMessage(Component.text(core.population.addFake(a[1], false) ? "Adding " + a[1]
-                            : "Can't add " + a[1] + ": invalid name, or it is already online or joining."));
+                    src.sendMessage(Component.text(core.lang.get(core.population.addFake(a[1], false) ? "fp.adding" : "fp.cantadd", a[1])));
                 }
                 case "remove" -> {
                     if (a.length < 2) { src.sendMessage(Component.text("/fakeplayers remove <name>")); return; }
                     core.fakes.stream().filter(f -> f.name.equalsIgnoreCase(a[1])).findFirst().ifPresentOrElse(
-                            f -> { core.population.removeFake(f); src.sendMessage(Component.text("Removed " + f.name)); },
-                            () -> src.sendMessage(Component.text("No such fake player.")));
+                            f -> { core.population.removeFake(f); src.sendMessage(Component.text(core.lang.get("fp.removed", f.name))); },
+                            () -> src.sendMessage(Component.text(core.lang.get("fp.nosuchfake"))));
                 }
                 case "say" -> {
                     if (a.length < 3) { src.sendMessage(Component.text("/fakeplayers say <name> <message>")); return; }
                     String msg = String.join(" ", Arrays.copyOfRange(a, 2, a.length));
                     core.fakes.stream().filter(f -> f.name.equalsIgnoreCase(a[1])).findFirst().ifPresentOrElse(
                             f -> core.messaging.sendTo(f.server, "CHAT", f.prefix, f.name, msg),
-                            () -> src.sendMessage(Component.text("No such fake player.")));
+                            () -> src.sendMessage(Component.text(core.lang.get("fp.nosuchfake"))));
                 }
                 case "edit" -> core.editor.editFake(src, a);
                 case "clear" -> {
@@ -272,6 +288,7 @@ class Commands extends Module {
                         for (Fake f : new ArrayList<>(core.fakes)) if (f.server.equalsIgnoreCase(sn))
                             core.proxy.getScheduler().buildTask(core, () -> core.population.removeFake(f)).delay(core.range(core.cfg.restarts.leaveWaveSeconds), TimeUnit.SECONDS).schedule();
                     } else core.population.maintenance.remove(sn);
+                    core.population.saveMaintenance();
                     src.sendMessage(Component.text("Maintenance for " + a[1] + ": " + a[2]));
                 }
                 default -> src.sendMessage(Component.text("Subcommands: " + String.join(", ", subs)));
@@ -323,5 +340,9 @@ class Commands extends Module {
         }
 
         @Override
-        public boolean hasPermission(Invocation inv) { return inv.source().hasPermission("fakeplayers.admin"); }
+        public boolean hasPermission(Invocation inv) { var s = inv.source(); return subs.stream().anyMatch(x -> can(s, x)); }
+        /** fakeplayers.admin allows every subcommand; otherwise fakeplayers.cmd.<sub> (wildcards work through your permission plugin). */
+        private boolean can(CommandSource s, String sub) {
+            return s.hasPermission("fakeplayers.admin") || s.hasPermission("fakeplayers.cmd." + sub);
+        }
     }}

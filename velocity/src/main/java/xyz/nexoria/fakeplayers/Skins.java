@@ -44,17 +44,43 @@ public class Skins {
         return CompletableFuture.supplyAsync(() -> fetch(key, name), ex);
     }
 
+    private volatile long cooldownUntil;
+
+    /** GET with retries: 429 and 5xx wait (Retry-After if given, else 5s, 10s, 20s) and try again. */
+    private HttpResponse<String> get(String url) throws InterruptedException {
+        for (int attempt = 0; attempt < 4; attempt++) {
+            try {
+                HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                int code = r.statusCode();
+                if (code != 429 && code < 500) return r;
+                if (attempt == 3) {
+                    if (code == 429) cooldownUntil = System.currentTimeMillis() + 120_000L; // stop hammering Mojang for a while
+                    return r;
+                }
+                long delay = r.headers().firstValue("Retry-After").map(v -> {
+                    try { return Long.parseLong(v.trim()); } catch (NumberFormatException e) { return 0L; }
+                }).orElse(0L);
+                if (delay <= 0) delay = 5L << attempt;
+                Thread.sleep(Math.min(60L, delay) * 1000L);
+            } catch (IOException e) {
+                if (attempt == 3) return null;
+                Thread.sleep((3L << attempt) * 1000L);
+            }
+        }
+        return null;
+    }
+
     private List<GameProfile.Property> fetch(String key, String name) {
+        if (System.currentTimeMillis() < cooldownUntil) return List.of(); // rate limited: not cached, the next join tries again
         try {
-            HttpResponse<String> r1 = http.send(HttpRequest.newBuilder(URI.create("https://api.mojang.com/users/profiles/minecraft/" + name))
-                    .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> r1 = get("https://api.mojang.com/users/profiles/minecraft/" + name);
+            if (r1 == null) return List.of();
             if (r1.statusCode() == 404 || r1.statusCode() == 204) { store(key, new String[0]); return List.of(); }
             if (r1.statusCode() != 200) return List.of();
             String id = JsonParser.parseString(r1.body()).getAsJsonObject().get("id").getAsString();
             Thread.sleep(600);
-            HttpResponse<String> r2 = http.send(HttpRequest.newBuilder(URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + id + "?unsigned=false"))
-                    .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
-            if (r2.statusCode() != 200) return List.of();
+            HttpResponse<String> r2 = get("https://sessionserver.mojang.com/session/minecraft/profile/" + id + "?unsigned=false");
+            if (r2 == null || r2.statusCode() != 200) return List.of();
             for (JsonElement el : JsonParser.parseString(r2.body()).getAsJsonObject().getAsJsonArray("properties")) {
                 JsonObject o = el.getAsJsonObject();
                 if ("textures".equals(o.get("name").getAsString()) && o.has("signature")) {
@@ -68,10 +94,13 @@ public class Skins {
         } catch (Exception ignored) { }
         return List.of();
     }
-
     private void store(String key, String[] v) {
         cache.put(key, v);
-        try { Files.writeString(file, gson.toJson(cache)); } catch (IOException ignored) { }
+        try {
+            Path tmp = file.resolveSibling("skins.json.tmp");
+            Files.writeString(tmp, gson.toJson(cache));
+            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ignored) { }
     }
 
     private static List<GameProfile.Property> toProps(String[] c) {

@@ -74,8 +74,8 @@ class Messaging extends Module {
             if (type.equals("HELLO")) { lastBridge.put(sc.getServerInfo().getName().toLowerCase(), System.currentTimeMillis()); return; }
             if (type.equals("AIASK")) { core.director.ask(sc.getServerInfo().getName(), a, b); return; }
             if (type.equals("NEW")) { core.chat.newPlayer(p, sc.getServerInfo().getName()); return; }
-            if (type.equals("REACT")) { core.chat.react(a, b, core.serverOf(p)); return; }
-            if (type.equals("EDIT")) { if (core.cfg.menu) { core.dbg("menu edit by %s: %s %s %s", p.getUsername(), a, b, c); if (b.equals("ctl")) core.editor.control(p, a, c); else core.editor.menuEdit(a, b, c); } return; }
+            if (type.equals("REACT")) { if (!core.tabList.unauthed.contains(p.getUniqueId())) core.chat.react(a, b, core.serverOf(p), c); return; }
+            if (type.equals("EDIT")) { if (core.cfg.menu) { core.dbg("menu edit by %s: %s %s %s", p.getUsername(), a, b, c); if (!core.editor.allowed(p, b.equals("ctl") ? "ctl." + a : b)) { p.sendMessage(Component.text(core.lang.get("fp.nopermission"), NamedTextColor.RED)); return; } if (b.equals("ctl")) core.editor.control(p, a, c); else core.editor.menuEdit(a, b, c); } return; }
             if (!type.equals("AUTH")) return;
             core.dbg("auth report from bridge: %s -> %s", p.getUsername(), a.equals("1") ? "authenticated" : "NOT authenticated");
             core.tabList.pendingAuth.remove(p.getUniqueId());

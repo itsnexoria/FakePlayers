@@ -66,14 +66,21 @@ class Editor extends Module {
     final Map<String, Map<String, String>> overrides = new ConcurrentHashMap<>();
     static final List<String> EDIT_FIELDS = List.of("rank", "skin", "flag", "suffix", "personality", "server", "reset");
 
+    /** Menu action -> fakeplayers.menu.<action>; fakeplayers.admin allows everything. Off unless perms.enforceMenu. */
+    boolean allowed(Player p, String action) {
+        if (!core.cfg.perms.enforceMenu) return true;
+        return p.hasPermission("fakeplayers.admin") || p.hasPermission("fakeplayers.menu." + action);
+    }
     String ov(String name, String key) {
         Map<String, String> o = overrides.get(name.toLowerCase());
         return o == null ? null : o.get(key);
     }
 
-    void saveOverrides() {
+    synchronized void saveOverrides() {
         try {
-            Files.writeString(core.dir.resolve("overrides.json"), core.gson.toJson(overrides));
+            Path tmp = core.dir.resolve("overrides.json.tmp");
+            Files.writeString(tmp, core.gson.toJson(overrides));
+            Files.move(tmp, core.dir.resolve("overrides.json"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             core.logger.warn("could not save overrides.json: {}", e.toString());
         }
@@ -152,11 +159,11 @@ class Editor extends Module {
             case "status" -> { core.commands.new Cmd().status(p); return; }
             case "maintenance" -> {
                 String sn = value.toLowerCase();
-                if (core.population.maintenance.contains(sn)) { core.population.maintenance.remove(sn); msg = "Maintenance off for " + value; }
+                if (core.population.maintenance.contains(sn)) { core.population.maintenance.remove(sn); msg = "Maintenance off for " + value; core.population.saveMaintenance(); }
                 else {
                     core.population.maintenance.add(sn);
                     for (Fake f : new ArrayList<>(core.fakes)) if (f.server.equalsIgnoreCase(sn)) core.population.removeFake(f);
-                    msg = "Maintenance on for " + value;
+                    msg = "Maintenance on for " + value; core.population.saveMaintenance();
                 }
             }
             case "restart" -> {

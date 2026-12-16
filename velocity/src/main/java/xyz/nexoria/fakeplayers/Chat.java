@@ -412,23 +412,38 @@ class Chat extends Module {
 
     void sayAs(Fake f, List<String> replies, String player, int[] delay) {
         if (replies.isEmpty()) return;
-        String text = pick(replies).replace("%player%", player);
+        String text = fresh(replies).replace("%player%", player);
         core.proxy.getScheduler().buildTask(core, () -> { if (core.fakes.contains(f)) core.ai.rephrase(f, text, t -> chat(f, t)); }).delay(Math.max(0, core.range(delay)), TimeUnit.SECONDS).schedule();
     }
 
     /** Real player died / got an advancement (reported by the bridge): a fake on that server may react. */
     long lastEventReact;
 
-    void react(String kind, String player, String server) {
-        if (!core.cfg.chat.enabled || !core.cfg.chat.reactToEvents || core.paused || server == null || core.isAuth(server)) return;
+    void react(String kind, String player, String server, String extra) {
+        Config.Chat cc = core.cfg.chat;
+        boolean wanted = kind.equals("build") ? cc.reactToBuilds : kind.equals("milestone") ? cc.reactToMilestones : cc.reactToEvents;
+        if (!cc.enabled || !wanted || core.paused || server == null || core.isAuth(server)) return;
         long now = System.currentTimeMillis();
-        if (now - lastEventReact < 15000 || core.rnd(1, 100) > core.cfg.chat.reactEventPercent) return;
+        if (now - lastEventReact < 15000 || core.rnd(1, 100) > cc.reactEventPercent) return;
         lastEventReact = now;
-        boolean death = kind.equals("death");
-        List<String> rep = rulesFor(server).getOrDefault(death ? "@death" : "@adv", death
-                ? List.of("f", "rip", "oof", "rip %player%", "lmao", "unlucky", "ouch")
-                : List.of("gg", "nice", "gj %player%", "congrats %player%", "nice one", "ggs"));
-        say(server, rep, player, core.cfg.chat.reactEventDelaySeconds);
+        String key;
+        List<String> def;
+        if (kind.equals("death")) {
+            key = "@death";
+            def = List.of("f", "rip", "oof", "rip %player%", "lmao", "unlucky", "ouch");
+        } else if (kind.equals("build")) {
+            key = "@build";
+            def = List.of("nice build %player%", "that looks sick", "wow %player% thats big", "build looks good", "gg %player%");
+        } else if (kind.equals("milestone")) {
+            key = "@milestone";
+            def = List.of("%n% hours already, respect %player%", "gg %player%", "wow %n%h on here", "o7 %player%");
+        } else {
+            key = "@adv";
+            def = List.of("gg", "nice", "gj %player%", "congrats %player%", "nice one", "ggs");
+        }
+        String n = extra == null ? "" : extra;
+        List<String> rep = rulesFor(server).getOrDefault(key, def).stream().map(x -> x.replace("%n%", n)).collect(Collectors.toList());
+        say(server, rep, player, cc.reactEventDelaySeconds);
     }
     // ---------------------------------------------------------------- fake-to-fake conversations
 
@@ -438,6 +453,7 @@ class Chat extends Module {
         List<Fake> others = fakes.stream().filter(f -> f != from && !f.afk() && f.server.equalsIgnoreCase(from.server)).collect(Collectors.toList());
         if (others.isEmpty()) return;
         Fake to = pickTalker(others);
+        core.history.bond(from.name, to.name);
         String reply = convoReply(said, from.name, from.server);
         if (reply.isEmpty()) return;
         core.proxy.getScheduler().buildTask(core, () -> {

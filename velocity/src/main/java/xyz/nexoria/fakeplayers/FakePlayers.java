@@ -58,8 +58,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-@Plugin(id = "fakeplayers", name = "FakePlayers", version = "3.0.0", authors = {"Willem"},
-        dependencies = {@Dependency(id = "tab", optional = true)})
+@Plugin(id = "fakeplayers", name = "FakePlayers", version = "3.0.1", authors = {"Willem"},
+        dependencies = {@Dependency(id = "tab", optional = true), @Dependency(id = "luckperms", optional = true)})
 public class FakePlayers {
     final Population population;
     final TabList tabList;
@@ -73,6 +73,8 @@ public class FakePlayers {
     final JoinHistory history;
     final Ai ai;
     final Director director;
+    final Lang lang;
+    final LuckPermsSync luckperms;
 
     static final MinecraftChannelIdentifier CHANNEL = MinecraftChannelIdentifier.create("fakeplayers", "main");
 
@@ -104,6 +106,8 @@ public class FakePlayers {
         history = new JoinHistory(this);
         ai = new Ai(this);
         director = new Director(this);
+        lang = new Lang(this);
+        luckperms = new LuckPermsSync(this);
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -114,9 +118,13 @@ public class FakePlayers {
         for (Object l : new Object[]{tabList, messaging, chat}) proxy.getEventManager().register(this, l);
         storage.load();
         history.load();
+        ai.loadOptOut();
+        population.loadMaintenance();
         proxy.getScheduler().buildTask(this, history::save).delay(60, TimeUnit.SECONDS).repeat(60, TimeUnit.SECONDS).schedule();
         skins = new Skins(dir);
         proxy.getCommandManager().register(proxy.getCommandManager().metaBuilder("fakeplayers").aliases("fp").build(), commands.new Cmd());
+        if (cfg.ai.optOutCommand != null && !cfg.ai.optOutCommand.isBlank())
+            proxy.getCommandManager().register(proxy.getCommandManager().metaBuilder(cfg.ai.optOutCommand).build(), commands.new OptOutCmd());
         if (cfg.commands.glist) {
             proxy.getCommandManager().unregister("glist");
             proxy.getCommandManager().register(proxy.getCommandManager().metaBuilder("glist").build(), commands.new GlistCmd());
@@ -139,6 +147,7 @@ public class FakePlayers {
         chat.scheduleAfk();
         director.schedule();
         tabPlaceholders.scheduleTabHook(0);
+        luckperms.schedule(15);
         proxy.getScheduler().buildTask(this, population::checkServers).delay(30, TimeUnit.SECONDS).repeat(Math.max(5, cfg.restarts.checkSeconds), TimeUnit.SECONDS).schedule();
         proxy.getScheduler().buildTask(this, discord::updateDiscord).delay(20, TimeUnit.SECONDS).repeat(60, TimeUnit.SECONDS).schedule();
         logger.info("FakePlayers started");

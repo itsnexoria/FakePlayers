@@ -29,7 +29,39 @@ class Ai extends Module {
         String lastError = "";
     }
 
+    private final java.util.Set<String> optOut = ConcurrentHashMap.newKeySet();
+
     Ai(FakePlayers core) { super(core); }
+
+    boolean optedOut(String name) { return name != null && optOut.contains(name.toLowerCase()); }
+
+    /** /aioptout: true = this player's chat now stays away from AI providers. */
+    boolean toggleOptOut(String name) {
+        String k = name.toLowerCase();
+        boolean out = optOut.add(k);
+        if (!out) optOut.remove(k);
+        saveOptOut();
+        return out;
+    }
+
+    void loadOptOut() {
+        try {
+            java.nio.file.Path f = dir.resolve("ai-optout.txt");
+            optOut.clear();
+            if (java.nio.file.Files.exists(f))
+                for (String l : java.nio.file.Files.readAllLines(f)) if (!l.isBlank()) optOut.add(l.trim().toLowerCase());
+        } catch (java.io.IOException e) {
+            logger.warn("could not read ai-optout.txt: {}", e.toString());
+        }
+    }
+
+    private synchronized void saveOptOut() {
+        try {
+            java.nio.file.Files.writeString(dir.resolve("ai-optout.txt"), String.join("\n", optOut) + "\n");
+        } catch (java.io.IOException e) {
+            logger.warn("could not save ai-optout.txt: {}", e.toString());
+        }
+    }
 
     private List<Config.Provider> providers() {
         Config.Ai a = core.cfg.ai;
@@ -63,7 +95,7 @@ class Ai extends Module {
     }
 
     void remember(String server, String name, String text) {
-        if (!on()) return;
+        if (!on() || !core.cfg.ai.shareChatContext || optedOut(name)) return;
         Deque<String> d = history.computeIfAbsent(server.toLowerCase(), k -> new ArrayDeque<>());
         synchronized (d) {
             d.add(name + ": " + text);
@@ -190,6 +222,7 @@ class Ai extends Module {
     }
 
     private String context(Fake f) {
+        if (!core.cfg.ai.shareChatContext) return "";
         Deque<String> d = history.getOrDefault(f.server.toLowerCase(), new ArrayDeque<>());
         synchronized (d) { return "Recent chat:\n" + String.join("\n", d); }
     }
@@ -207,6 +240,7 @@ class Ai extends Module {
     void reply(Fake f, String said, String from, String fallback, Consumer<String> done) {
         // never pretend to be human when someone asks
         if (BOT_QUESTION.matcher(said).find()) { done.accept("yeah im a server bot"); return; }
+        if (optedOut(from)) { if (fallback != null && !fallback.isBlank()) done.accept(fallback); return; } // this player asked to keep their chat away from AI
         line(f, "Reply to " + from + ": " + said, false, fallback, done);
     }
 

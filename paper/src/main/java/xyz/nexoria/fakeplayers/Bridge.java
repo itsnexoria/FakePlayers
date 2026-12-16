@@ -40,6 +40,12 @@ public class Bridge extends JavaPlugin implements PluginMessageListener, Listene
     private Npcs npcs;
     Npcs npcs() { return npcs; }
     private Menu menu;
+    private Lang lang;
+    Lang lang() { return lang; }
+    private boolean reportBuilds, reportMilestones;
+    private List<Integer> buildSteps = List.of(), hourSteps = List.of();
+    private final Map<UUID, Integer> placed = new HashMap<>();   // blocks placed this session
+    private final Map<UUID, Long> joinedAt = new HashMap<>();
     private boolean discordOn, reactEvents;
     private String discordChat, discordJoin, discordQuit;
 
@@ -79,6 +85,7 @@ public class Bridge extends JavaPlugin implements PluginMessageListener, Listene
     public void onEnable() {
         saveDefaultConfig();
         upgradeConfig();
+        lang = new Lang(this);
         joinLeave = getConfig().getBoolean("join-leave-messages", true);
         chat = getConfig().getBoolean("chat-messages", true);
         events = getConfig().getBoolean("event-messages", true);
@@ -98,6 +105,14 @@ public class Bridge extends JavaPlugin implements PluginMessageListener, Listene
         discordJoin = getConfig().getString("discordsrv-join-format", ":inbox_tray: **{PLAYER}** joined the server");
         discordQuit = getConfig().getString("discordsrv-quit-format", ":outbox_tray: **{PLAYER}** left the server");
         chatFormat = getConfig().getString("chat-format", "<%name%> %msg%");
+        reportBuilds = getConfig().getBoolean("report-builds", true);
+        reportMilestones = getConfig().getBoolean("report-milestones", true);
+        buildSteps = getConfig().getIntegerList("build-milestones");
+        hourSteps = getConfig().getIntegerList("milestone-hours");
+        if (buildSteps.isEmpty()) buildSteps = List.of(100, 500, 1000, 2500);
+        if (hourSteps.isEmpty()) hourSteps = List.of(10, 50, 100, 250, 500, 1000);
+        for (Player online : Bukkit.getOnlinePlayers()) joinedAt.put(online.getUniqueId(), System.currentTimeMillis());
+        getServer().getScheduler().runTaskTimer(this, () -> { for (Player online : Bukkit.getOnlinePlayers()) checkMilestone(online); }, 6000L, 6000L);
         getServer().getMessenger().registerIncomingPluginChannel(this, CHANNEL, this);
         getServer().getMessenger().registerOutgoingPluginChannel(this, CHANNEL);
         getServer().getPluginManager().registerEvents(this, this);
@@ -142,6 +157,7 @@ public class Bridge extends JavaPlugin implements PluginMessageListener, Listene
 
     @Override
     public void onDisable() {
+        for (Player online : Bukkit.getOnlinePlayers()) flushPlaytime(online);
         if (npcs != null) npcs.removeAll();
         lastTeams = "";
         applyTeams(); // removes our sort teams
@@ -153,9 +169,49 @@ public class Bridge extends JavaPlugin implements PluginMessageListener, Listene
     public void onJoin(PlayerJoinEvent e) {
         if (sortTeams) getServer().getScheduler().runTaskLater(this, this::applyTeams, 10L);
         Player p = e.getPlayer();
+        joinedAt.put(p.getUniqueId(), System.currentTimeMillis());
         if (!p.hasPlayedBefore()) getServer().getScheduler().runTaskLater(this, () -> { if (p.isOnline()) sendToProxy(p, "NEW", "", "", ""); }, 40L);
     }
 
+    // ------------------------------------------------------------ build and playtime milestones (fakes react in chat)
+    private static final org.bukkit.NamespacedKey[] KEYS = new org.bukkit.NamespacedKey[2];
+    private org.bukkit.NamespacedKey playedKey() { if (KEYS[0] == null) KEYS[0] = new org.bukkit.NamespacedKey(this, "played_ms"); return KEYS[0]; }
+    private org.bukkit.NamespacedKey milestoneKey() { if (KEYS[1] == null) KEYS[1] = new org.bukkit.NamespacedKey(this, "milestone_h"); return KEYS[1]; }
+    private long playedMs(Player p) {
+        Long stored = p.getPersistentDataContainer().get(playedKey(), org.bukkit.persistence.PersistentDataType.LONG);
+        Long since = joinedAt.get(p.getUniqueId());
+        return (stored == null ? 0 : stored) + (since == null ? 0 : System.currentTimeMillis() - since);
+    }
+    /** Adds the time of the current session to the player's stored playtime. */
+    private void flushPlaytime(Player p) {
+        Long since = joinedAt.remove(p.getUniqueId());
+        if (since == null) return;
+        Long stored = p.getPersistentDataContainer().get(playedKey(), org.bukkit.persistence.PersistentDataType.LONG);
+        p.getPersistentDataContainer().set(playedKey(), org.bukkit.persistence.PersistentDataType.LONG, (stored == null ? 0 : stored) + (System.currentTimeMillis() - since));
+    }
+    private void checkMilestone(Player p) {
+        if (!reactEvents || !reportMilestones || !p.isOnline()) return;
+        long hours = playedMs(p) / 3_600_000L;
+        int reached = 0;
+        for (int h : hourSteps) if (hours >= h && h > reached) reached = h;
+        if (reached == 0) return;
+        Integer last = p.getPersistentDataContainer().get(milestoneKey(), org.bukkit.persistence.PersistentDataType.INTEGER);
+        if (last != null && last >= reached) return;
+        p.getPersistentDataContainer().set(milestoneKey(), org.bukkit.persistence.PersistentDataType.INTEGER, reached);
+        sendToProxy(p, "REACT", "milestone", p.getName(), String.valueOf(reached));
+    }
+    @EventHandler
+    public void onQuit(org.bukkit.event.player.PlayerQuitEvent e) {
+        flushPlaytime(e.getPlayer());
+        placed.remove(e.getPlayer().getUniqueId());
+    }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlace(org.bukkit.event.block.BlockPlaceEvent e) {
+        if (!reactEvents || !reportBuilds) return;
+        Player p = e.getPlayer();
+        int n = placed.merge(p.getUniqueId(), 1, Integer::sum);
+        if (buildSteps.contains(n)) sendToProxy(p, "REACT", "build", p.getName(), String.valueOf(n));
+    }
     private void dbg(String msg) {
         if (debug) getLogger().info("[debug] " + msg);
     }
@@ -325,6 +381,7 @@ public class Bridge extends JavaPlugin implements PluginMessageListener, Listene
         Set<String> en = t.getEntries();
         if (en.size() != 1) return false;
         String e = en.iterator().next(), n = t.getName();
+        if (Bukkit.getPlayerExact(e) != null) return false; // never touch a real player's team
         return n.length() > e.length() && n.endsWith(e) && n.substring(0, n.length() - e.length()).matches("\\d+");
     }
 
@@ -337,6 +394,7 @@ public class Bridge extends JavaPlugin implements PluginMessageListener, Listene
                 if (i <= 0) continue;
                 String name = e.substring(0, i), team = e.substring(i + 1) + name;
                 if (team.length() > 16) team = team.substring(0, 16);
+                for (int n = 0; want.containsKey(team); n++) { String sfx = Integer.toString(n); team = team.substring(0, Math.min(team.length(), 16 - sfx.length())) + sfx; }
                 want.put(team, name);
             }
         }

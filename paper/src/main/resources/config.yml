@@ -57,3 +57,11 @@ discordsrv-quit-format: ":outbox_tray: **{PLAYER}** left the server"
 
 # Tell the proxy when a real player dies or gets an advancement, so a fake may react in chat
 report-deaths-and-advancements: true
+
+# Tell the proxy about real players' progress so fakes can react in chat (needs report-deaths-and-advancements: true)
+report-builds: true
+# Blocks placed in one session that count as a build milestone
+build-milestones: [100, 500, 1000, 2500]
+report-milestones: true
+# Hours played on this server (tracked by this plugin from now on) that count as a milestone
+milestone-hours: [10, 50, 100, 250, 500, 1000]

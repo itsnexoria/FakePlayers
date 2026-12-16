@@ -113,6 +113,56 @@ class Storage extends Module {
         if (c.ranks.isEmpty()) warnings.add("ranks is empty");
         try { java.time.ZoneId.of(c.timezone); } catch (Exception e) { warnings.add("unknown timezone '" + c.timezone + "', using the system one"); }
         for (String s : c.servers.keySet()) if (core.proxy.getServer(s).isEmpty()) warnings.add("servers: '" + s + "' is not a Velocity server");
+        extra(c);
+    }
+
+    /** Checks beyond types and ranges: things that parse fine but would not work. */
+    private void extra(Config c) {
+        for (int i = 0; i < c.curve.length; i++)
+            if (c.curve[i] < 0 || c.curve[i] > 1) { warnings.add("curve[" + i + "] should be between 0 and 1"); break; }
+        for (Config.Rank r : c.ranks) {
+            try { Integer.parseInt(r.sortKey.trim()); }
+            catch (RuntimeException e) { warnings.add("rank '" + r.name + "': sortKey '" + r.sortKey + "' is not a number (tab order falls back to 0)"); }
+            if (r.weight < 0) warnings.add("rank '" + r.name + "': weight is negative, treated as 0");
+            if (c.luckperms.enabled && r.lpGroup != null && !r.lpGroup.isBlank() && r.lpGroup.contains(" ")) warnings.add("rank '" + r.name + "': lpGroup has a space");
+        }
+        for (String a : c.authServers) if (c.servers.containsKey(a)) warnings.add("servers: '" + a + "' is also in authServers, fakes are never placed there");
+        if (c.servers.values().stream().noneMatch(w -> w > 0)) warnings.add("servers: no server has a weight above 0, fakes cannot join anywhere");
+        for (var e : c.serverProfiles.entrySet()) {
+            Config.ServerProfile p = e.getValue();
+            if (p == null) { warnings.add("serverProfiles." + e.getKey() + " is empty"); continue; }
+            if (core.proxy.getServer(e.getKey()).isEmpty()) warnings.add("serverProfiles: '" + e.getKey() + "' is not a Velocity server");
+            if (p.min >= 0 && p.max >= 0 && p.min > p.max) warnings.add("serverProfiles." + e.getKey() + ": min is above max");
+            if (p.curve != null && p.curve.length != 24) warnings.add("serverProfiles." + e.getKey() + ": curve needs 24 numbers, the global curve is used");
+        }
+        if (c.events.enabled) for (String s : c.events.servers) if (core.proxy.getServer(s).isEmpty()) warnings.add("events.servers: '" + s + "' is not a Velocity server");
+        if (c.votes.enabled) for (String s : c.votes.servers) if (!s.equals("*") && core.proxy.getServer(s).isEmpty()) warnings.add("votes.servers: '" + s + "' is not a Velocity server");
+        if (c.ai.enabled && c.ai.apiKey.isBlank() && c.ai.providers.stream().noneMatch(p -> p != null && p.apiKey != null && !p.apiKey.isBlank()))
+            warnings.add("ai.enabled is on but no provider has an apiKey, scripted lines are used");
+        if (c.discord.enabled && c.discord.botToken.isBlank()) warnings.add("discord.enabled is on but botToken is empty");
+        if (c.luckperms.enabled && c.ranks.stream().noneMatch(r -> r.lpGroup != null && !r.lpGroup.isBlank()))
+            warnings.add("luckperms.enabled is on but no rank sets lpGroup");
+    }
+
+    /** /fp validate: checks config.json as it is on disk without applying it. */
+    List<String> audit() {
+        List<String> saved = warnings;
+        warnings = new ArrayList<>();
+        try {
+            String raw = Files.readString(core.dir.resolve("config.json"));
+            Config c;
+            try { c = core.gson.fromJson(raw, Config.class); }
+            catch (com.google.gson.JsonParseException e) { return List.of("config.json is not valid JSON: " + e.getMessage()); }
+            if (c == null) return List.of("config.json is empty");
+            unknown("", JsonParser.parseString(raw), JsonParser.parseString(core.gson.toJson(c)));
+            validate(c);
+            if (core.population.names.size() < c.max) warnings.add("names pool (" + core.population.names.size() + ") is smaller than max (" + c.max + ")");
+            return warnings;
+        } catch (Exception e) {
+            return List.of("could not check config.json: " + e);
+        } finally {
+            warnings = saved;
+        }
     }
 
     void load() {
@@ -129,7 +179,7 @@ class Storage extends Module {
                 validate(c);
             }
 
-            core.population.names.clear();
+            List<String[]> newNames = new ArrayList<>();
             Path nf = core.dir.resolve("names.txt");
             if (!Files.exists(nf)) Files.writeString(nf, String.join("\n",
                     "# Name;rank(optional, rank name from config.json);skin(optional);personality(optional)",
@@ -142,21 +192,21 @@ class Storage extends Module {
                 String[] p = l.split(";", -1);
                 String n = p[0].trim();
                 if (!n.matches("[A-Za-z0-9_]{1,16}")) continue;
-                core.population.names.add(new String[]{n, p.length > 1 ? p[1].trim() : "", p.length > 2 ? p[2].trim() : "", p.length > 3 ? p[3].trim() : ""});
+                newNames.add(new String[]{n, p.length > 1 ? p[1].trim() : "", p.length > 2 ? p[2].trim() : "", p.length > 3 ? p[3].trim() : ""});
             }
 
             if (core.cfg.names.generate) {
                 Path gf = core.dir.resolve("generated.txt");
                 List<String> lines = Files.exists(gf) ? Files.readAllLines(gf) : new ArrayList<>();
                 Set<String> have = new HashSet<>();
-                for (String[] n : core.population.names) have.add(n[0].toLowerCase());
+                for (String[] n : newNames) have.add(n[0].toLowerCase());
                 List<String> valid = new ArrayList<>();
                 for (String l : lines) {
                     if (l.isBlank() || l.startsWith("#")) continue;
                     String[] p = l.split(";", -1);
                     String n = p[0].trim();
                     if (!n.matches("[A-Za-z0-9_]{1,16}") || !have.add(n.toLowerCase())) continue;
-                    core.population.names.add(new String[]{n, p.length > 1 ? p[1].trim() : "", p.length > 2 ? p[2].trim() : "", p.length > 3 ? p[3].trim() : ""});
+                    newNames.add(new String[]{n, p.length > 1 ? p[1].trim() : "", p.length > 2 ? p[2].trim() : "", p.length > 3 ? p[3].trim() : ""});
                     valid.add(l);
                 }
                 boolean changed = !Files.exists(gf);
@@ -165,12 +215,14 @@ class Storage extends Module {
                     String n = NameGen.generate();
                     if (!have.add(n.toLowerCase())) continue;
                     String rank = core.population.pickRank().name, pers = core.population.pickPersonality("").name;
-                    core.population.names.add(new String[]{n, rank, "", pers});
+                    newNames.add(new String[]{n, rank, "", pers});
                     valid.add(n + ";" + rank + ";;" + pers);
                     changed = true;
                 }
                 if (changed) Files.writeString(gf, "# auto-generated regulars, edit or delete freely (Name;rank;skin;personality)\n" + String.join("\n", valid) + "\n");
             }
+
+            core.population.names = new CopyOnWriteArrayList<>(newNames);
 
             core.editor.overrides.clear();
             Path of = core.dir.resolve("overrides.json");
@@ -216,6 +268,7 @@ class Storage extends Module {
                 loaded.put(l.substring(0, i).trim().toLowerCase(), rep);
             }
             core.chat.rules = loaded;
+            core.lang.load();
             for (String w : warnings) core.logger.warn("FakePlayers config: {}", w);
         } catch (Exception ex) {
             warnings.add("loading failed, previous settings kept where possible: " + ex.getMessage());
