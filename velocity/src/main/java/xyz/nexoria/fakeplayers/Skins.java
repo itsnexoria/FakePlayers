@@ -56,7 +56,7 @@ public class Skins {
     private volatile long cooldownUntil;
 
     /** GET with retries: 429 and 5xx wait (Retry-After if given, else 5s, 10s, 20s) and try again. */
-    private HttpResponse<String> get(String url) throws InterruptedException {
+    private HttpResponse<String> request(String url) throws InterruptedException {
         for (int attempt = 0; attempt < 4; attempt++) {
             try {
                 HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -82,13 +82,13 @@ public class Skins {
     private List<GameProfile.Property> fetch(String key, String name) {
         if (System.currentTimeMillis() < cooldownUntil) return List.of(); // rate limited: not cached, the next join tries again
         try {
-            HttpResponse<String> r1 = get("https://api.mojang.com/users/profiles/minecraft/" + name);
+            HttpResponse<String> r1 = request("https://api.mojang.com/users/profiles/minecraft/" + name);
             if (r1 == null) return List.of();
             if (r1.statusCode() == 404 || r1.statusCode() == 204) { store(key, new String[0]); return List.of(); }
             if (r1.statusCode() != 200) return List.of();
             String id = JsonParser.parseString(r1.body()).getAsJsonObject().get("id").getAsString();
             Thread.sleep(600);
-            HttpResponse<String> r2 = get("https://sessionserver.mojang.com/session/minecraft/profile/" + id + "?unsigned=false");
+            HttpResponse<String> r2 = request("https://sessionserver.mojang.com/session/minecraft/profile/" + id + "?unsigned=false");
             if (r2 == null || r2.statusCode() != 200) return List.of();
             for (JsonElement el : JsonParser.parseString(r2.body()).getAsJsonObject().getAsJsonArray("properties")) {
                 JsonObject o = el.getAsJsonObject();
