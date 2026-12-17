@@ -87,17 +87,20 @@ class TabList extends Module {
     void sync(Player p) {
         if (!p.isActive()) return;
         for (Fake f : core.fakes) {
-            if (onSameServer(p, f)) {
-                addEntry(p, f);
-            } else if (p.getTabList().containsEntry(f.id)) {
-                p.getTabList().removeEntry(f.id);
-                core.dbg("tab: removed %s for %s (fake is on %s)", f.name, p.getUsername(), f.server);
-            }
+            try {
+                if (onSameServer(p, f)) {
+                    addEntry(p, f);
+                } else if (p.getTabList().containsEntry(f.id)) {
+                    p.getTabList().removeEntry(f.id);
+                    core.dbg("tab: removed %s for %s (fake is on %s)", f.name, p.getUsername(), f.server);
+                }
+            } catch (Throwable t) { warn("sync " + f.name, t); }
         }
     }
 
     void addEntry(Player p, Fake f) {
-        if (f.profile == null || !visibleTo(p) || !onSameServer(p, f) || p.getTabList().containsEntry(f.id)) return;
+        if (f.profile == null) { core.dbg("tab: skip %s (no profile)", f.name); return; }
+        if (!visibleTo(p) || !onSameServer(p, f) || p.getTabList().containsEntry(f.id)) return;
         p.getTabList().addEntry(TabListEntry.builder()
                 .tabList(p.getTabList())
                 .profile(f.profile)
@@ -111,7 +114,16 @@ class TabList extends Module {
     }
 
     // Re-adds anything TAB or a server switch removed and makes latency drift like a real connection.
+    private long lastWarn;
+    private void warn(String what, Throwable t) {
+        long now = System.currentTimeMillis();
+        if (now - lastWarn < 30000) return;
+        lastWarn = now;
+        core.logger.warn("FakePlayers tab error ({}): {}", what, t.toString());
+    }
+
     void keepAlive() {
+      try {
         for (Fake f : core.fakes) {
             if (core.rnd(1, 100) <= 8) {
                 int[] lat = core.cfg.latency;
@@ -119,10 +131,11 @@ class TabList extends Module {
                 for (Player p : core.proxy.getAllPlayers()) p.getTabList().getEntry(f.id).ifPresent(en -> { en.setLatency(f.latency); en.setDisplayName(display(f)); });
             }
         }
+      } catch (Throwable t) { warn("keepAlive", t); }
         for (Player p : core.proxy.getAllPlayers()) {
-            if (visibleTo(p)) sync(p); else hideFrom(p);
+            try { if (visibleTo(p)) sync(p); else hideFrom(p); } catch (Throwable t) { warn("keepAlive " + p.getUsername(), t); }
         }
-        applyOrder();
+        try { applyOrder(); } catch (Throwable t) { warn("order", t); }
     }
 
     /** Higher shows first: rank decides, then the name, identically for fakes and real players. */
