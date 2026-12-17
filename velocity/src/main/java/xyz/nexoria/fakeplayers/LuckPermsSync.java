@@ -65,6 +65,7 @@ class LuckPermsSync extends Module {
             String prefix = (String) metaType.getMethod("getPrefix").invoke(meta);
             String suffix = (String) metaType.getMethod("getSuffix").invoke(meta);
             OptionalInt weight = (OptionalInt) Class.forName("net.luckperms.api.model.group.Group").getMethod("getWeight").invoke(group);
+            if (prefix != null && !prefix.isEmpty() && !prefix.endsWith(" ")) prefix += " "; // LuckPerms prefixes have no trailing space
             boolean changed = false;
             if (prefix != null && !prefix.equals(r.prefix)) { r.prefix = prefix; changed = true; }
             if (suffix != null && !suffix.equals(r.suffix)) { r.suffix = suffix; changed = true; }

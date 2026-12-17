@@ -20,8 +20,8 @@ Two plugins:
 ./gradlew build
 ```
 
-- `velocity/build/libs/FakePlayers-Velocity-3.0.0.jar`
-- `paper/build/libs/FakePlayers-Bridge-3.0.0.jar`
+- `velocity/build/libs/FakePlayers-Velocity-3.0.3.jar`
+- `paper/build/libs/FakePlayers-Bridge-3.0.3.jar`
 
 ## Install
 

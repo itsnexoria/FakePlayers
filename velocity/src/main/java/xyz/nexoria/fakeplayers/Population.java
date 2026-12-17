@@ -109,7 +109,7 @@ class Population extends Module {
     }
 
     int countOn(String server) {
-        return (int) core.fakes.stream().filter(f -> f.server.equalsIgnoreCase(server)).count();
+        return (int) core.fakes.stream().filter(f -> !f.leaving && f.server.equalsIgnoreCase(server)).count();
     }
 
     void tick() {

@@ -86,7 +86,7 @@ class Chat extends Module {
         if (now - lastReact < core.cfg.chat.reactCooldownSeconds * 1000L) return;
         String server = core.serverOf(e.getPlayer());
         if (server == null || core.isAuth(server) || core.tabList.unauthed.contains(e.getPlayer().getUniqueId())) return;
-        String msg = " " + e.getMessage().toLowerCase().replaceAll("[^a-z0-9' ]", " ") + " ";
+        String msg = " " + e.getMessage().toLowerCase().replaceAll("[^a-z0-9' ]", " ").replaceAll(" +", " ").trim() + " ";
         for (Fake f : core.fakes) { // someone says a fake's name
             String nm = " " + f.name.toLowerCase().replaceAll("[^a-z0-9' ]", " ") + " ";
             if (!f.afk() && f.server.equalsIgnoreCase(server) && msg.contains(nm) && core.rnd(1, 100) <= core.cfg.chat.mentionReplyPercent) {
@@ -99,7 +99,7 @@ class Chat extends Module {
         for (Map.Entry<String, List<String>> r : rulesFor(server).entrySet()) {
             if (r.getKey().startsWith("@")) continue;
             for (String kw : r.getKey().split(",")) {
-                kw = kw.trim();
+                kw = kw.trim().toLowerCase().replaceAll("[^a-z0-9' ]", " ").replaceAll(" +", " ").trim(); // same cleaning as the message
                 if (kw.isEmpty() || !msg.contains(" " + kw + " ")) continue;
                 if (core.rnd(1, 100) > core.cfg.chat.reactPercent) return;
                 lastReact = now;
