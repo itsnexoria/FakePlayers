@@ -18,7 +18,7 @@ public class Expansion extends PlaceholderExpansion {
 
     @Override public @NotNull String getIdentifier() { return id; }
     @Override public @NotNull String getAuthor() { return "Willem"; }
-    @Override public @NotNull String getVersion() { return "3.0.5"; }
+    @Override public @NotNull String getVersion() { return "3.0.6"; }
     @Override public boolean persist() { return true; }
 
     @Override

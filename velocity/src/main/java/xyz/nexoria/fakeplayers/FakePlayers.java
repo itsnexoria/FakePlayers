@@ -58,7 +58,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-@Plugin(id = "fakeplayers", name = "FakePlayers", version = "3.0.5", authors = {"Willem"},
+@Plugin(id = "fakeplayers", name = "FakePlayers", version = "3.0.6", authors = {"Willem"},
         dependencies = {@Dependency(id = "tab", optional = true), @Dependency(id = "luckperms", optional = true)})
 public class FakePlayers {
     final Population population;

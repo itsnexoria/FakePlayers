@@ -1,5 +1,5 @@
 name: FakePlayersBridge
-version: 3.0.5
+version: 3.0.6
 main: xyz.nexoria.fakeplayers.Bridge
 api-version: '1.21'
 author: Willem

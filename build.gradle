@@ -1,7 +1,7 @@
 subprojects {
     apply plugin: 'java'
     group = 'xyz.nexoria'
-    version = '3.0.5'
+    version = '3.0.6'
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21
 }
