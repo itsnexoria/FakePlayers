@@ -57,7 +57,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-class TabList extends Module {
+public class TabList extends Module {
     TabList(FakePlayers core) { super(core); }
 
     // ping colour stops copied from the %ping% replacement table of the TAB config (green -> yellow -> orange -> red)

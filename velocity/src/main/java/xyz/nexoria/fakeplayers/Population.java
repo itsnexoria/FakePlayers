@@ -184,7 +184,7 @@ class Population extends Module {
                     core.dbg("skin %s: %s", ne[0], props.isEmpty() ? "none found (default/fallback skin)" : "ok");
                     UUID id = UUID.nameUUIDFromBytes(("OfflinePlayer:" + ne[0]).getBytes(StandardCharsets.UTF_8));
                     String server = overrideServer(ne[0]);
-                    if (server == null) return;
+                    if (server == null) { core.logger.warn("FakePlayers: no usable server for {} - check that the servers in config.json exist in velocity.toml", ne[0]); return; }
                     Config.Rank rk = rankFor(ne[1]);
                     Fake f = new Fake(id, ne[0], rk.prefix, rk.sortKey, pickPersonality(ne[3]), server);
                     f.profile = new GameProfile(id, ne[0], props);

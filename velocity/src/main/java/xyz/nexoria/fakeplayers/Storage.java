@@ -110,6 +110,7 @@ class Storage extends Module {
         if (c.min < 0 || c.min > c.max) warnings.add("min should be between 0 and max");
         if (c.curve.length != 24) warnings.add("curve needs 24 numbers, the default curve is used");
         if (c.tickSeconds < 1) { c.tickSeconds = 6; warnings.add("tickSeconds must be at least 1, using 6"); }
+        try { c.ranks.removeIf(r -> r == null || r.name == null); } catch (UnsupportedOperationException ignored) { }
         if (c.ranks.isEmpty()) warnings.add("ranks is empty");
         try { java.time.ZoneId.of(c.timezone); } catch (Exception e) { warnings.add("unknown timezone '" + c.timezone + "', using the system one"); }
         for (String s : c.servers.keySet()) if (core.proxy.getServer(s).isEmpty()) warnings.add("servers: '" + s + "' is not a Velocity server");

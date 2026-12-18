@@ -57,7 +57,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-class Messaging extends Module {
+public class Messaging extends Module {
     Messaging(FakePlayers core) { super(core); }
 
     String lastTeamsLogged = "";

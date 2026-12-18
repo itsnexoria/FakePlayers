@@ -74,7 +74,7 @@ public class Npcs implements CommandExecutor, TabCompleter {
     /** NPCs the AI may direct: spawned, standing, and not given a job, route or freeze by the owner. */
     List<String> directable() {
         List<String> out = new ArrayList<>();
-        for (String id : live.keySet()) {
+        for (String id : new ArrayList<>(live.keySet())) {
             ConfigurationSection s = settings(id);
             if (s != null && isFree(s) && entity(id) != null) out.add(id);
             if (out.size() >= 8) break;
@@ -205,9 +205,10 @@ public class Npcs implements CommandExecutor, TabCompleter {
         if (w == null) return;
         Location loc = new Location(w, s.getDouble("x"), s.getDouble("y"), s.getDouble("z"), (float) s.getDouble("yaw"), (float) s.getDouble("pitch"));
         if (!w.isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) return;
+        Entity e = null;
         try {
             EntityType type = (EntityType) EntityType.class.getField("MANNEQUIN").get(null);
-            Entity e = w.spawnEntity(loc, type);
+            e = w.spawnEntity(loc, type);
             e.setPersistent(false);
             e.setInvulnerable(true);
             e.setSilent(true);
@@ -241,6 +242,7 @@ public class Npcs implements CommandExecutor, TabCompleter {
             live.put(id, e.getUniqueId());
             plugin.debug("NPC spawned: " + id + " in " + w.getName());
         } catch (Throwable t) {
+            if (e != null) e.remove();
             if (!warned) {
                 warned = true;
                 plugin.getLogger().warning("NPC spawn failed (needs Paper 1.21.9+ with the Mannequin entity): " + t);

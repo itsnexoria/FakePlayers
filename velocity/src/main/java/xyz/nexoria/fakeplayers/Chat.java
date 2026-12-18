@@ -57,7 +57,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-class Chat extends Module {
+public class Chat extends Module {
     Chat(FakePlayers core) { super(core); }
 // {name, prefix|"", skin}
     final List<String[]> chatLines = new CopyOnWriteArrayList<>();  // {server|"", line}
@@ -70,7 +70,7 @@ class Chat extends Module {
         core.tabList.delayedSync(p);
         String cur = core.serverOf(p);
         boolean fromAuth = e.getPreviousServer() == null || core.isAuth(e.getPreviousServer().getServerInfo().getName());
-        if (e.getPreviousServer() == null && cur != null) firstServer.put(p.getUniqueId(), cur);
+        if (fromAuth && cur != null && !core.isAuth(cur)) firstServer.put(p.getUniqueId(), cur);
         if (fromAuth && cur != null && !core.isAuth(cur) && core.cfg.chat.enabled) {
             if (newcomers.remove(p.getUniqueId())) welcome(p); else greet(p);
         }
